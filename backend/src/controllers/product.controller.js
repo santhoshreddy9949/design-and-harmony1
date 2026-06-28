@@ -1,10 +1,10 @@
 const db = require('../config/db');
 
 // --- PRODUCTS ---
-exports.getProducts = (req, res) => {
+exports.getProducts = async (req, res) => {
   try {
     const { category, search } = req.query;
-    let products = db.find('products');
+    let products = await db.find('products');
 
     if (category) {
       products = products.filter(p => p.category === category);
@@ -25,14 +25,14 @@ exports.getProducts = (req, res) => {
   }
 };
 
-exports.getProductById = (req, res) => {
+exports.getProductById = async (req, res) => {
   try {
-    const product = db.findById('products', req.params.id);
+    const product = await db.findById('products', req.params.id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
     // Find inventory details
-    const inv = db.findOne('inventory', { product_id: product.id });
+    const inv = await db.findOne('inventory', { product_id: product.id });
     res.json({
       ...product,
       inventory: inv
@@ -42,7 +42,7 @@ exports.getProductById = (req, res) => {
   }
 };
 
-exports.createProduct = (req, res) => {
+exports.createProduct = async (req, res) => {
   try {
     const { product_name, category, material, dimensions, price, quantity, description, images, purchase_price, supplier_id, reorder_level } = req.body;
 
@@ -50,7 +50,7 @@ exports.createProduct = (req, res) => {
       return res.status(400).json({ message: 'Product name, category, and price are required' });
     }
 
-    const prod = db.insert('products', {
+    const prod = await db.insert('products', {
       product_name,
       category,
       material,
@@ -62,7 +62,7 @@ exports.createProduct = (req, res) => {
     });
 
     // Create inventory record
-    db.insert('inventory', {
+    await db.insert('inventory', {
       product_id: prod.id,
       stock_quantity: prod.quantity,
       supplier_id: supplier_id ? parseInt(supplier_id) : null,
@@ -77,17 +77,17 @@ exports.createProduct = (req, res) => {
   }
 };
 
-exports.updateProduct = (req, res) => {
+exports.updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
     const { product_name, category, material, dimensions, price, quantity, description, images, purchase_price, supplier_id, reorder_level } = req.body;
 
-    const product = db.findById('products', id);
+    const product = await db.findById('products', id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
 
-    const updatedProd = db.update('products', id, {
+    const updatedProd = await db.update('products', id, {
       product_name,
       category,
       material,
@@ -99,9 +99,9 @@ exports.updateProduct = (req, res) => {
     });
 
     // Update inventory record
-    const inv = db.findOne('inventory', { product_id: product.id });
+    const inv = await db.findOne('inventory', { product_id: product.id });
     if (inv) {
-      db.update('inventory', inv.id, {
+      await db.update('inventory', inv.id, {
         stock_quantity: quantity !== undefined ? parseInt(quantity) : inv.stock_quantity,
         supplier_id: supplier_id ? parseInt(supplier_id) : inv.supplier_id,
         purchase_price: purchase_price ? parseFloat(purchase_price) : inv.purchase_price,
@@ -116,16 +116,16 @@ exports.updateProduct = (req, res) => {
   }
 };
 
-exports.deleteProduct = (req, res) => {
+exports.deleteProduct = async (req, res) => {
   try {
-    const deleted = db.delete('products', req.params.id);
+    const deleted = await db.delete('products', req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Product not found' });
     }
     // Cascades or manually deletes inventory
-    const inv = db.findOne('inventory', { product_id: parseInt(req.params.id) });
+    const inv = await db.findOne('inventory', { product_id: parseInt(req.params.id) });
     if (inv) {
-      db.delete('inventory', inv.id);
+      await db.delete('inventory', inv.id);
     }
     res.json({ message: 'Product deleted successfully' });
   } catch (err) {
@@ -134,19 +134,19 @@ exports.deleteProduct = (req, res) => {
 };
 
 // --- STOCK IN / OUT ---
-exports.adjustStock = (req, res) => {
+exports.adjustStock = async (req, res) => {
   try {
     const { product_id, quantity, type } = req.body; // type: 'in' or 'out'
     if (!product_id || quantity === undefined || !type) {
       return res.status(400).json({ message: 'Product ID, quantity, and type are required' });
     }
 
-    const product = db.findById('products', product_id);
+    const product = await db.findById('products', product_id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
 
-    const inv = db.findOne('inventory', { product_id: product.id });
+    const inv = await db.findOne('inventory', { product_id: product.id });
     if (!inv) {
       return res.status(404).json({ message: 'Inventory record not found' });
     }
@@ -162,12 +162,12 @@ exports.adjustStock = (req, res) => {
     }
 
     // Update Product & Inventory
-    db.update('products', product.id, { quantity: newQty });
-    db.update('inventory', inv.id, { stock_quantity: newQty });
+    await db.update('products', product.id, { quantity: newQty });
+    await db.update('inventory', inv.id, { stock_quantity: newQty });
 
     // Check reorder level
     if (newQty <= inv.reorder_level) {
-      db.insert('notifications', {
+      await db.insert('notifications', {
         user_id: null,
         role: 'inventory_manager',
         title: 'Low Stock Warning',
@@ -183,31 +183,32 @@ exports.adjustStock = (req, res) => {
 };
 
 // --- SUPPLIERS ---
-exports.getSuppliers = (req, res) => {
+exports.getSuppliers = async (req, res) => {
   try {
-    res.json(db.find('suppliers'));
+    const suppliers = await db.find('suppliers');
+    res.json(suppliers);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.createSupplier = (req, res) => {
+exports.createSupplier = async (req, res) => {
   try {
     const { name, phone_number, email, address, gst_number } = req.body;
     if (!name) {
       return res.status(400).json({ message: 'Supplier name is required' });
     }
-    const newSup = db.insert('suppliers', { name, phone_number, email, address, gst_number });
+    const newSup = await db.insert('suppliers', { name, phone_number, email, address, gst_number });
     res.status(201).json(newSup);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.updateSupplier = (req, res) => {
+exports.updateSupplier = async (req, res) => {
   try {
     const { id } = req.params;
-    const updated = db.update('suppliers', id, req.body);
+    const updated = await db.update('suppliers', id, req.body);
     if (!updated) {
       return res.status(404).json({ message: 'Supplier not found' });
     }
@@ -217,10 +218,10 @@ exports.updateSupplier = (req, res) => {
   }
 };
 
-exports.uploadImage = (req, res) => {
+exports.uploadImage = async (req, res) => {
   try {
     const { id } = req.params;
-    const product = db.findById('products', id);
+    const product = await db.findById('products', id);
     if (!product) {
       return res.status(404).json({ message: 'Product not found' });
     }
@@ -233,9 +234,10 @@ exports.uploadImage = (req, res) => {
     const images = product.images || [];
     images.push(fileUrl);
 
-    const updated = db.update('products', id, { images });
+    const updated = await db.update('products', id, { images });
     res.json({ message: 'Product image uploaded successfully', product: updated });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
+

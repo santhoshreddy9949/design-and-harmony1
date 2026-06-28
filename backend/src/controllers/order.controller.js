@@ -1,25 +1,25 @@
 const db = require('../config/db');
 
 // --- QUOTATIONS ---
-exports.getQuotations = (req, res) => {
+exports.getQuotations = async (req, res) => {
   try {
-    const quotations = db.find('quotations');
-    const enriched = quotations.map(q => {
-      const customer = db.findById('customers', q.customer_id);
-      const project = q.project_id ? db.findById('projects', q.project_id) : null;
+    const quotations = await db.find('quotations');
+    const enriched = await Promise.all(quotations.map(async q => {
+      const customer = await db.findById('customers', q.customer_id);
+      const project = q.project_id ? await db.findById('projects', q.project_id) : null;
       return {
         ...q,
         customer_name: customer ? customer.name : 'Unknown Customer',
         project_name: project ? project.project_name : 'No Project'
       };
-    });
+    }));
     res.json(enriched);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.createQuotation = (req, res) => {
+exports.createQuotation = async (req, res) => {
   try {
     const { customer_id, project_id, items, discount, tax_rate } = req.body;
     if (!customer_id || !items || !items.length) {
@@ -44,7 +44,7 @@ exports.createQuotation = (req, res) => {
     const taxAmount = Math.round(subTotal * (taxVal / 100));
     const totalAmount = subTotal + taxAmount - discountVal;
 
-    const quotation = db.insert('quotations', {
+    const quotation = await db.insert('quotations', {
       customer_id: parseInt(customer_id),
       project_id: project_id ? parseInt(project_id) : null,
       status: 'Pending',
@@ -57,12 +57,12 @@ exports.createQuotation = (req, res) => {
     });
 
     // Save quotation items
-    itemsData.forEach(item => {
-      db.insert('quotation_items', {
+    for (const item of itemsData) {
+      await db.insert('quotation_items', {
         quotation_id: quotation.id,
         ...item
       });
-    });
+    }
 
     res.status(201).json({ quotation, items: itemsData });
   } catch (err) {
@@ -70,20 +70,20 @@ exports.createQuotation = (req, res) => {
   }
 };
 
-exports.approveQuotation = (req, res) => {
+exports.approveQuotation = async (req, res) => {
   try {
     const { id } = req.params;
-    const quotation = db.findById('quotations', id);
+    const quotation = await db.findById('quotations', id);
     if (!quotation) {
       return res.status(404).json({ message: 'Quotation not found' });
     }
 
-    db.update('quotations', id, { status: 'Approved' });
+    await db.update('quotations', id, { status: 'Approved' });
 
     // Auto-create an Order from the approved quotation!
-    const qItems = db.find('quotation_items', { quotation_id: quotation.id });
+    const qItems = await db.find('quotation_items', { quotation_id: quotation.id });
     
-    const order = db.insert('orders', {
+    const order = await db.insert('orders', {
       customer_id: quotation.customer_id,
       project_id: quotation.project_id,
       status: 'Confirmed',
@@ -93,8 +93,8 @@ exports.approveQuotation = (req, res) => {
     });
 
     // Insert order items
-    qItems.forEach(item => {
-      db.insert('order_items', {
+    for (const item of qItems) {
+      await db.insert('order_items', {
         order_id: order.id,
         product_id: item.product_id,
         product_name: item.product_name,
@@ -105,18 +105,18 @@ exports.approveQuotation = (req, res) => {
 
       // Deduct stock quantity
       if (item.product_id) {
-        const prod = db.findById('products', item.product_id);
+        const prod = await db.findById('products', item.product_id);
         if (prod) {
           const newQty = Math.max(0, prod.quantity - item.quantity);
-          db.update('products', prod.id, { quantity: newQty });
+          await db.update('products', prod.id, { quantity: newQty });
 
-          const inv = db.findOne('inventory', { product_id: prod.id });
+          const inv = await db.findOne('inventory', { product_id: prod.id });
           if (inv) {
-            db.update('inventory', inv.id, { stock_quantity: newQty });
+            await db.update('inventory', inv.id, { stock_quantity: newQty });
 
             // Trigger stock notification if reorder level crossed
             if (newQty <= inv.reorder_level) {
-              db.insert('notifications', {
+              await db.insert('notifications', {
                 user_id: null,
                 role: 'inventory_manager',
                 title: 'Low Stock Alert',
@@ -127,10 +127,10 @@ exports.approveQuotation = (req, res) => {
           }
         }
       }
-    });
+    }
 
     // Send notifications to Admin/Sales
-    db.insert('notifications', {
+    await db.insert('notifications', {
       user_id: null,
       role: 'admin',
       title: 'Quotation Approved',
@@ -145,32 +145,32 @@ exports.approveQuotation = (req, res) => {
 };
 
 // --- ORDERS ---
-exports.getOrders = (req, res) => {
+exports.getOrders = async (req, res) => {
   try {
-    const orders = db.find('orders');
-    const enriched = orders.map(o => {
-      const customer = db.findById('customers', o.customer_id);
-      const project = o.project_id ? db.findById('projects', o.project_id) : null;
+    const orders = await db.find('orders');
+    const enriched = await Promise.all(orders.map(async o => {
+      const customer = await db.findById('customers', o.customer_id);
+      const project = o.project_id ? await db.findById('projects', o.project_id) : null;
       return {
         ...o,
         customer_name: customer ? customer.name : 'Unknown Customer',
         project_name: project ? project.project_name : 'No Project'
       };
-    });
+    }));
     res.json(enriched);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.getOrderById = (req, res) => {
+exports.getOrderById = async (req, res) => {
   try {
-    const order = db.findById('orders', req.params.id);
+    const order = await db.findById('orders', req.params.id);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
-    const customer = db.findById('customers', order.customer_id);
-    const items = db.find('order_items', { order_id: order.id });
+    const customer = await db.findById('customers', order.customer_id);
+    const items = await db.find('order_items', { order_id: order.id });
     res.json({
       ...order,
       customer,
@@ -181,20 +181,20 @@ exports.getOrderById = (req, res) => {
   }
 };
 
-exports.updateOrderStatus = (req, res) => {
+exports.updateOrderStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { status, tracking_id, delivery_date } = req.body;
 
-    const order = db.findById('orders', id);
+    const order = await db.findById('orders', id);
     if (!order) {
       return res.status(404).json({ message: 'Order not found' });
     }
 
-    const updated = db.update('orders', id, { status, tracking_id, delivery_date });
+    const updated = await db.update('orders', id, { status, tracking_id, delivery_date });
 
     // Notify about status updates
-    db.insert('notifications', {
+    await db.insert('notifications', {
       user_id: null,
       role: 'sales_executive',
       title: 'Order Status Update',
@@ -209,25 +209,25 @@ exports.updateOrderStatus = (req, res) => {
 };
 
 // --- PAYMENTS ---
-exports.getPayments = (req, res) => {
+exports.getPayments = async (req, res) => {
   try {
-    const payments = db.find('payments');
-    const enriched = payments.map(p => {
-      const invoice = db.findById('invoices', p.invoice_id);
-      const customer = invoice ? db.findById('customers', invoice.customer_id) : null;
+    const payments = await db.find('payments');
+    const enriched = await Promise.all(payments.map(async p => {
+      const invoice = await db.findById('invoices', p.invoice_id);
+      const customer = invoice ? await db.findById('customers', invoice.customer_id) : null;
       return {
         ...p,
         invoice_number: invoice ? invoice.invoice_number : 'N/A',
         customer_name: customer ? customer.name : 'Unknown Customer'
       };
-    });
+    }));
     res.json(enriched);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.createPayment = (req, res) => {
+exports.createPayment = async (req, res) => {
   try {
     const { invoice_id, amount, payment_method, transaction_reference } = req.body;
 
@@ -235,12 +235,12 @@ exports.createPayment = (req, res) => {
       return res.status(400).json({ message: 'Invoice ID, amount, and payment method are required' });
     }
 
-    const invoice = db.findById('invoices', invoice_id);
+    const invoice = await db.findById('invoices', invoice_id);
     if (!invoice) {
       return res.status(404).json({ message: 'Invoice not found' });
     }
 
-    const payment = db.insert('payments', {
+    const payment = await db.insert('payments', {
       invoice_id: parseInt(invoice_id),
       amount: parseFloat(amount),
       payment_method,
@@ -249,7 +249,7 @@ exports.createPayment = (req, res) => {
     });
 
     // Recalculate invoice payment status
-    const allPayments = db.find('payments', { invoice_id: invoice.id });
+    const allPayments = await db.find('payments', { invoice_id: invoice.id });
     const paidSum = allPayments.reduce((sum, p) => sum + p.amount, 0);
 
     let newStatus = 'Pending';
@@ -259,10 +259,10 @@ exports.createPayment = (req, res) => {
       newStatus = 'Partially Paid';
     }
 
-    db.update('invoices', invoice.id, { payment_status: newStatus });
+    await db.update('invoices', invoice.id, { payment_status: newStatus });
 
     // Notify Accountant
-    db.insert('notifications', {
+    await db.insert('notifications', {
       user_id: null,
       role: 'accountant',
       title: 'Payment Received',
@@ -275,3 +275,4 @@ exports.createPayment = (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+

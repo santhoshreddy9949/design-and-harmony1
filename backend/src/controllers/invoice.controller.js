@@ -1,33 +1,33 @@
 const db = require('../config/db');
 
-exports.getInvoices = (req, res) => {
+exports.getInvoices = async (req, res) => {
   try {
-    const invoices = db.find('invoices');
-    const enriched = invoices.map(inv => {
-      const customer = db.findById('customers', inv.customer_id);
-      const order = inv.order_id ? db.findById('orders', inv.order_id) : null;
+    const invoices = await db.find('invoices');
+    const enriched = await Promise.all(invoices.map(async inv => {
+      const customer = await db.findById('customers', inv.customer_id);
+      const order = inv.order_id ? await db.findById('orders', inv.order_id) : null;
       return {
         ...inv,
         customer_name: customer ? customer.name : 'Unknown Customer',
         order_status: order ? order.status : 'N/A'
       };
-    });
+    }));
     res.json(enriched);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.getInvoiceById = (req, res) => {
+exports.getInvoiceById = async (req, res) => {
   try {
-    const invoice = db.findById('invoices', req.params.id);
+    const invoice = await db.findById('invoices', req.params.id);
     if (!invoice) {
       return res.status(404).json({ message: 'Invoice not found' });
     }
 
-    const customer = db.findById('customers', invoice.customer_id);
-    const items = db.find('invoice_items', { invoice_id: invoice.id });
-    const payments = db.find('payments', { invoice_id: invoice.id });
+    const customer = await db.findById('customers', invoice.customer_id);
+    const items = await db.find('invoice_items', { invoice_id: invoice.id });
+    const payments = await db.find('payments', { invoice_id: invoice.id });
 
     res.json({
       ...invoice,
@@ -40,7 +40,7 @@ exports.getInvoiceById = (req, res) => {
   }
 };
 
-exports.createInvoice = (req, res) => {
+exports.createInvoice = async (req, res) => {
   try {
     const { order_id, customer_id, issue_date, due_date, items, discount, tax_rate } = req.body;
 
@@ -50,7 +50,7 @@ exports.createInvoice = (req, res) => {
 
     // Generate Auto Invoice Number: DH-YYYY-xxxx
     const year = new Date().getFullYear();
-    const invoices = db.find('invoices');
+    const invoices = await db.find('invoices');
     const count = invoices.length + 1;
     const invoice_number = `DH-${year}-${count.toString().padStart(4, '0')}`;
 
@@ -81,7 +81,7 @@ exports.createInvoice = (req, res) => {
     const discount_amount = discount ? parseFloat(discount) : 0.00;
     const grand_total = sub_total + tax_amount - discount_amount;
 
-    const invoice = db.insert('invoices', {
+    const invoice = await db.insert('invoices', {
       order_id: order_id ? parseInt(order_id) : null,
       invoice_number,
       customer_id: parseInt(customer_id),
@@ -97,15 +97,15 @@ exports.createInvoice = (req, res) => {
     });
 
     // Write Invoice Items
-    itemsData.forEach(item => {
-      db.insert('invoice_items', {
+    for (const item of itemsData) {
+      await db.insert('invoice_items', {
         invoice_id: invoice.id,
         ...item
       });
-    });
+    }
 
     // Trigger Notification for Due Invoice
-    db.insert('notifications', {
+    await db.insert('notifications', {
       user_id: null,
       role: 'accountant',
       title: 'Invoice Generated',
@@ -119,14 +119,14 @@ exports.createInvoice = (req, res) => {
   }
 };
 
-exports.sendInvoiceEmail = (req, res) => {
+exports.sendInvoiceEmail = async (req, res) => {
   try {
     const { id } = req.params;
-    const invoice = db.findById('invoices', id);
+    const invoice = await db.findById('invoices', id);
     if (!invoice) {
       return res.status(404).json({ message: 'Invoice not found' });
     }
-    const customer = db.findById('customers', invoice.customer_id);
+    const customer = await db.findById('customers', invoice.customer_id);
     if (!customer || !customer.email) {
       return res.status(400).json({ message: 'Customer has no registered email' });
     }
@@ -137,3 +137,4 @@ exports.sendInvoiceEmail = (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+

@@ -1,9 +1,9 @@
 const db = require('../config/db');
 
-exports.getProjects = (req, res) => {
+exports.getProjects = async (req, res) => {
   try {
     const { status, designer_id } = req.query;
-    let projects = db.find('projects');
+    let projects = await db.find('projects');
 
     if (status) {
       projects = projects.filter(p => p.status === status);
@@ -13,15 +13,15 @@ exports.getProjects = (req, res) => {
     }
 
     // Attach customer and designer details
-    const enriched = projects.map(p => {
-      const customer = db.findById('customers', p.customer_id);
-      const designer = db.findById('users', p.assigned_designer_id);
+    const enriched = await Promise.all(projects.map(async p => {
+      const customer = await db.findById('customers', p.customer_id);
+      const designer = await db.findById('users', p.assigned_designer_id);
       return {
         ...p,
         customer_name: customer ? customer.name : 'Unknown Customer',
         designer_name: designer ? designer.name : 'Unassigned'
       };
-    });
+    }));
 
     res.json(enriched);
   } catch (err) {
@@ -29,15 +29,15 @@ exports.getProjects = (req, res) => {
   }
 };
 
-exports.getProjectById = (req, res) => {
+exports.getProjectById = async (req, res) => {
   try {
-    const project = db.findById('projects', req.params.id);
+    const project = await db.findById('projects', req.params.id);
     if (!project) {
       return res.status(404).json({ message: 'Project not found' });
     }
 
-    const customer = db.findById('customers', project.customer_id);
-    const designer = db.findById('users', project.assigned_designer_id);
+    const customer = await db.findById('customers', project.customer_id);
+    const designer = await db.findById('users', project.assigned_designer_id);
 
     res.json({
       ...project,
@@ -49,7 +49,7 @@ exports.getProjectById = (req, res) => {
   }
 };
 
-exports.createProject = (req, res) => {
+exports.createProject = async (req, res) => {
   try {
     const { customer_id, project_name, project_type, description, start_date, end_date, budget, assigned_designer_id, notes, designs } = req.body;
     
@@ -58,7 +58,7 @@ exports.createProject = (req, res) => {
     }
 
     // Check if customer exists
-    const customer = db.findById('customers', customer_id);
+    const customer = await db.findById('customers', customer_id);
     if (!customer) {
       return res.status(404).json({ message: 'Customer not found' });
     }
@@ -71,7 +71,7 @@ exports.createProject = (req, res) => {
       { id: 4, title: 'Handover & Signoff', date: end_date || '', completed: false }
     ];
 
-    const project = db.insert('projects', {
+    const project = await db.insert('projects', {
       customer_id: parseInt(customer_id),
       project_name,
       project_type,
@@ -90,7 +90,7 @@ exports.createProject = (req, res) => {
 
     // Notify Designer if assigned
     if (assigned_designer_id) {
-      db.insert('notifications', {
+      await db.insert('notifications', {
         user_id: parseInt(assigned_designer_id),
         title: 'New Project Assignment',
         message: `You have been assigned to project: ${project_name} for ${customer.name}.`,
@@ -104,7 +104,7 @@ exports.createProject = (req, res) => {
   }
 };
 
-exports.updateProject = (req, res) => {
+exports.updateProject = async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body;
@@ -114,16 +114,16 @@ exports.updateProject = (req, res) => {
     if (updates.assigned_designer_id) updates.assigned_designer_id = parseInt(updates.assigned_designer_id);
     if (updates.progress_percentage !== undefined) updates.progress_percentage = parseInt(updates.progress_percentage);
 
-    const project = db.findById('projects', id);
+    const project = await db.findById('projects', id);
     if (!project) {
       return res.status(404).json({ message: 'Project not found' });
     }
 
-    const updated = db.update('projects', id, updates);
+    const updated = await db.update('projects', id, updates);
 
     // Notify about status updates
     if (updates.status && updates.status !== project.status) {
-      db.insert('notifications', {
+      await db.insert('notifications', {
         user_id: null,
         role: 'admin',
         title: 'Project Status Updated',
@@ -138,10 +138,10 @@ exports.updateProject = (req, res) => {
   }
 };
 
-exports.uploadDesign = (req, res) => {
+exports.uploadDesign = async (req, res) => {
   try {
     const { id } = req.params;
-    const project = db.findById('projects', id);
+    const project = await db.findById('projects', id);
     if (!project) {
       return res.status(404).json({ message: 'Project not found' });
     }
@@ -154,17 +154,17 @@ exports.uploadDesign = (req, res) => {
     const designs = project.designs || [];
     designs.push(fileUrl);
 
-    const updated = db.update('projects', id, { designs });
+    const updated = await db.update('projects', id, { designs });
     res.json({ message: 'Design uploaded successfully', project: updated });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.uploadDocument = (req, res) => {
+exports.uploadDocument = async (req, res) => {
   try {
     const { id } = req.params;
-    const project = db.findById('projects', id);
+    const project = await db.findById('projects', id);
     if (!project) {
       return res.status(404).json({ message: 'Project not found' });
     }
@@ -177,16 +177,16 @@ exports.uploadDocument = (req, res) => {
     const documents = project.documents || [];
     documents.push(fileUrl);
 
-    const updated = db.update('projects', id, { documents });
+    const updated = await db.update('projects', id, { documents });
     res.json({ message: 'Document uploaded successfully', project: updated });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-exports.deleteProject = (req, res) => {
+exports.deleteProject = async (req, res) => {
   try {
-    const deleted = db.delete('projects', req.params.id);
+    const deleted = await db.delete('projects', req.params.id);
     if (!deleted) {
       return res.status(404).json({ message: 'Project not found' });
     }
@@ -195,3 +195,4 @@ exports.deleteProject = (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+

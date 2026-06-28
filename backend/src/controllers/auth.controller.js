@@ -8,7 +8,7 @@ exports.login = async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
-    const user = db.findOne('users', { email: email.toLowerCase() });
+    const user = await db.findOne('users', { email: email.toLowerCase() });
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -39,9 +39,9 @@ exports.login = async (req, res) => {
   }
 };
 
-exports.getCurrentUser = (req, res) => {
+exports.getCurrentUser = async (req, res) => {
   try {
-    const user = db.findById('users', req.user.id);
+    const user = await db.findById('users', req.user.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
@@ -59,17 +59,22 @@ exports.getCurrentUser = (req, res) => {
   }
 };
 
-exports.forgotPassword = (req, res) => {
-  const { email } = req.body;
-  if (!email) {
-    return res.status(400).json({ message: 'Email is required' });
-  }
+exports.forgotPassword = async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ message: 'Email is required' });
+    }
 
-  const user = db.findOne('users', { email: email.toLowerCase() });
-  if (!user) {
-    return res.status(404).json({ message: 'User not found' });
-  }
+    const user = await db.findOne('users', { email: email.toLowerCase() });
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
 
-  // Simulate password reset email
-  res.json({ message: `Password reset link sent to ${email}. Check your inbox.` });
+    // Simulate password reset email
+    res.json({ message: `Password reset link sent to ${email}. Check your inbox.` });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
 };
+

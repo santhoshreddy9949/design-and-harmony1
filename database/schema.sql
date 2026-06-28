@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS employees (
     attendance_summary JSONB DEFAULT '{"present": 0, "absent": 0, "leave": 0}',
     performance_rating DECIMAL(3, 2) DEFAULT 5.00, -- e.g., scale of 1-5
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE FORMER DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 -- 15. NOTIFICATIONS TABLE

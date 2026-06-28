@@ -1,13 +1,13 @@
 const db = require('../config/db');
 
-exports.getDashboardData = (req, res) => {
+exports.getDashboardData = async (req, res) => {
   try {
-    const customers = db.find('customers');
-    const projects = db.find('projects');
-    const orders = db.find('orders');
-    const products = db.find('products');
-    const invoices = db.find('invoices');
-    const inventory = db.find('inventory');
+    const customers = await db.find('customers');
+    const projects = await db.find('projects');
+    const orders = await db.find('orders');
+    const products = await db.find('products');
+    const invoices = await db.find('invoices');
+    const inventory = await db.find('inventory');
 
     const totalCustomers = customers.length;
     const activeProjects = projects.filter(p => ['New', 'Designing', 'Approval Pending', 'In Progress'].includes(p.status)).length;
@@ -24,12 +24,12 @@ exports.getDashboardData = (req, res) => {
       })
       .reduce((sum, inv) => sum + inv.grand_total, 0);
 
-    // Low stock count
+    // Low stock count (lookup products from loaded list to avoid N+1 queries)
     const lowStockAlerts = inventory.filter(inv => {
-      const prod = db.findById('products', inv.product_id);
+      const prod = products.find(p => p.id === inv.product_id);
       return prod ? prod.quantity <= inv.reorder_level : false;
     }).map(inv => {
-      const prod = db.findById('products', inv.product_id);
+      const prod = products.find(p => p.id === inv.product_id);
       return {
         product_id: inv.product_id,
         product_name: prod ? prod.product_name : 'Unknown Product',
@@ -83,18 +83,19 @@ exports.getDashboardData = (req, res) => {
   }
 };
 
-exports.getReports = (req, res) => {
+exports.getReports = async (req, res) => {
   try {
     const { type, start_date, end_date } = req.query; // type: sales, inventory, projects, customer
     
     if (type === 'sales') {
-      const invoices = db.find('invoices');
+      const invoices = await db.find('invoices');
+      const customers = await db.find('customers');
       const filtered = invoices.filter(inv => {
         if (start_date && inv.issue_date < start_date) return false;
         if (end_date && inv.issue_date > end_date) return false;
         return true;
       }).map(inv => {
-        const cust = db.findById('customers', inv.customer_id);
+        const cust = customers.find(c => c.id === inv.customer_id);
         return {
           invoice_number: inv.invoice_number,
           customer_name: cust ? cust.name : 'Unknown',
@@ -109,10 +110,12 @@ exports.getReports = (req, res) => {
     }
 
     if (type === 'inventory') {
-      const products = db.find('products');
+      const products = await db.find('products');
+      const inventory = await db.find('inventory');
+      const suppliers = await db.find('suppliers');
       const report = products.map(p => {
-        const inv = db.findOne('inventory', { product_id: p.id });
-        const supplier = inv ? db.findById('suppliers', inv.supplier_id) : null;
+        const inv = inventory.find(i => i.product_id === p.id);
+        const supplier = inv ? suppliers.find(s => s.id === inv.supplier_id) : null;
         return {
           product_name: p.product_name,
           category: p.category,
@@ -127,10 +130,12 @@ exports.getReports = (req, res) => {
     }
 
     if (type === 'projects') {
-      const projects = db.find('projects');
+      const projects = await db.find('projects');
+      const customers = await db.find('customers');
+      const users = await db.find('users');
       const report = projects.map(p => {
-        const cust = db.findById('customers', p.customer_id);
-        const designer = db.findById('users', p.assigned_designer_id);
+        const cust = customers.find(c => c.id === p.customer_id);
+        const designer = users.find(u => u.id === p.assigned_designer_id);
         return {
           project_name: p.project_name,
           customer_name: cust ? cust.name : 'Unknown',
@@ -146,10 +151,12 @@ exports.getReports = (req, res) => {
     }
 
     // Default or Customer Report
-    const customers = db.find('customers');
+    const customers = await db.find('customers');
+    const projects = await db.find('projects');
+    const invoices = await db.find('invoices');
     const report = customers.map(c => {
-      const custProjects = db.find('projects', { customer_id: c.id });
-      const custInvoices = db.find('invoices', { customer_id: c.id });
+      const custProjects = projects.filter(p => p.customer_id === c.id);
+      const custInvoices = invoices.filter(inv => inv.customer_id === c.id);
       const totalSpend = custInvoices.reduce((sum, inv) => sum + inv.grand_total, 0);
       return {
         customer_name: c.name,
@@ -168,12 +175,12 @@ exports.getReports = (req, res) => {
 };
 
 // --- SYSTEM NOTIFICATIONS ---
-exports.getNotifications = (req, res) => {
+exports.getNotifications = async (req, res) => {
   try {
     const role = req.user.role;
     const userId = req.user.id;
 
-    let notifications = db.find('notifications');
+    let notifications = await db.find('notifications');
     
     // Filter matching notifications
     const filtered = notifications.filter(n => {
@@ -189,10 +196,10 @@ exports.getNotifications = (req, res) => {
   }
 };
 
-exports.markNotificationRead = (req, res) => {
+exports.markNotificationRead = async (req, res) => {
   try {
     const { id } = req.params;
-    const updated = db.update('notifications', id, { is_read: true });
+    const updated = await db.update('notifications', id, { is_read: true });
     if (!updated) {
       return res.status(404).json({ message: 'Notification not found' });
     }
@@ -201,3 +208,4 @@ exports.markNotificationRead = (req, res) => {
     res.status(500).json({ message: 'Server error' });
   }
 };
+
